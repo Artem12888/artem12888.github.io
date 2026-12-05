@@ -1,4 +1,4 @@
-/* Аниме по вкусу 3.5.0 — персональные рекомендации для Lampa.
+/* Аниме по вкусу 3.6.0 — персональные рекомендации для Lampa.
  * Каталог: https://github.com/cedya77/anime-offline-database
  * Данные каталога распространяются по ODbL 1.0 и DbCL 1.0.
  */
@@ -133,7 +133,7 @@
     var DIMENSIONS = {
         all: [0.19, 0.23, 0.22, 0.16, 0.11, 0.09],
         world: [0.08, 0.61, 0.14, 0.10, 0.04, 0.03],
-        plot: [0.06, 0.15, 0.54, 0.16, 0.05, 0.04],
+        plot: [0.05, 0.09, 0.60, 0.13, 0.06, 0.07],
         mood: [0.13, 0.08, 0.10, 0.08, 0.55, 0.06],
         characters: [0.08, 0.11, 0.10, 0.08, 0.07, 0.56]
     };
@@ -207,6 +207,85 @@
         ['memory manipulation', /\b(?:erased memories|memory loss|amnesia|lost (?:his|her|their) memories)\b/],
         ['journey', /\b(?:embarks? on a journey|sets? out on a journey|travels? across)\b/]
     ];
+    // Distinct situations and goals, not settings, genres or cast archetypes.
+    // Tag matches are also available offline, with no additional fetches.
+    var PLOT_DRIVES = [
+        ['брак или помолвка по договорённости', 1.50, /^(arranged marriage|forced marriage|marriage of convenience|contract marriage|political marriage|marriage contract|omiai|contract engagement|fake engagement|arranged engagement|engagement of convenience|betrothal|fiancee swap)$/, /(?:arranged|forced|political|contract) (?:marriage|engagement)|(?:marriage of convenience|contract engagement)|брак по расч[её]ту|брак по договор[её]нности|вынужденн[а-яё]+ (?:брак|помолв)|выда[юе]т? замуж/],
+        ['постепенное сближение', 0.92, /^(slow burn romance|slow burn|developing romance|developing relationship|romance development|growing trust|unrequited love)$/, /slow burn romance|gradually (?:grow|become) closer|gradually learn to trust|постепенно сближа|учатся доверять друг другу/],
+        ['противостояние давлению семьи', 0.82, /^(abusive family|abusive parents|dysfunctional family|domestic abuse|toxic family|family abuse|family oppression|abusive parent|parental abuse|child abuse)$/, /abusive (?:family|parents?|stepmother)|escape (?:an |her |his )?abusive|жесток[а-яё]+ (?:семь[а-яё]*|мачех[а-яё]*)|издевательств[а-яё]* (?:в семье|мачехи)/],
+        ['семейная жизнь под прикрытием', 1.30, /^(fake family|fake relationship|pretend family|found family espionage)$/, /fake family|pretend family|posing as a family|семь[а-яё]+ под прикрытием|фиктивн[а-яё]+ семь[а-яё]*/],
+        ['тайная личность и двойная жизнь', 1.08, /^(secret identity|double life|hidden identity|secret agent|espionage|undercover)$/, /secret identity|double life|undercover agent|двойн[а-яё]+ жизн[а-яё]*|тайн[а-яё]+ личност[а-яё]*/],
+        ['расследование преступления', 1.20, /^(detective|criminal investigation|investigation|investigations|murder mystery|serial killer|whodunit|police investigation)$/, /investigat(?:e|es|ing) (?:a |the )?(?:murder|crime|disappearance)|solve (?:a |the )?(?:case|crime|murder)|расследу[а-яё]+ (?:убийств|преступлен|исчезновен)/],
+        ['интеллектуальная дуэль', 1.12, /^(battle of wits|mind game|cat and mouse|psychological warfare|mindgame)$/, /battle of wits|cat.and.mouse (?:game|hunt)|интеллектуальн[а-яё]+ дуэл|игра умов/],
+        ['изменение событий через путешествия во времени', 1.35, /^(time travel|time loop|time machine|time leap|time rewind|different timelines|alternate timelines)$/, /time loop|travel(?:s|led|ing)? back in time|repeats the same day|временн[а-яё]+ петл|путешестви[а-яё]+ во времени|возвраща[а-яё]+ в прошлое/],
+        ['месть за произошедшее', 1.02, /^(revenge|vengeance|revenge plot)$/, /seek(?:s|ing)? revenge|set(?:s|ting)? out to avenge|жаждет мести|решает отомстить/],
+        ['борьба с проклятиями и изгнание духов', 1.28, /^(exorcism|exorcist|exorcists|curse|curses|cursed spirits|demon hunting|exorcising spirits)$/, /(?:fight|battle|exorcise)(?:s|ing)? (?:against )?(?:evil|cursed) spirits|demon hunters|изгон[а-яё]+ духов|бор[а-яё]+ с прокляти[а-яё]*/],
+        ['команда идёт к победе в соревнованиях', 1.18, /^(tournament|sports tournament|sports competition|championship|team sport|competitive sports)$/, /win (?:the |a )?(?:championship|tournament)|national (?:tournament|championship)|выигра[а-яё]+ чемпионат|побед[а-яё]+ на турнире/],
+        ['тайный заговор или борьба за власть', 1.04, /^(conspiracy|political intrigue|court intrigue|succession crisis|succession|rebellion|coup d etat|palace intrigue)$/, /(?:palace|political|court) intrigue|uncover (?:a |the )?conspiracy|дворцов[а-яё]+ интриг|борьб[а-яё]+ за престол|раскры[а-яё]+ заговор/],
+        ['поиски близкого или пропавшего человека', 1.03, /^(missing persons|missing person|search for family|search for parents|missing sibling)$/, /search(?:es|ing)? for (?:his|her|their) (?:missing )?(?:father|mother|sister|brother|family)|на поиски (?:своего |своей )?(?:отца|матери|сестры|брата)/],
+        ['выживание в смертельной игре', 1.30, /^(death game|survival game|battle royale|deadly game)$/, /death game|deadly game|fight for their lives in a game|игра на выживание|смертельн[а-яё]+ игр/],
+        ['новая жизнь в другом мире', 1.12, /^(isekai|reincarnation|transmigration|transported into another world|another world reincarnation)$/, /reincarnat(?:ed|es|ion) (?:in|into|as)|transport(?:ed|s) to another world|перерожда[а-яё]+ в другом мире|перенос[а-яё]+ в другой мир/],
+        ['создание группы и выход на сцену', 1.14, /^(music club|rock band|musical band|band formation|band performance|idol group|forming a band)$/, /form(?:s|ing)? (?:a |their own )?band|start(?:s|ing)? (?:a |her own )?band|созда[а-яё]+ музыкальн[а-яё]+ групп/],
+        ['восстановление утраченной памяти', 1.08, /^(amnesia|memory loss|lost memories|memory manipulation)$/, /recover (?:his|her|their) memories|lost (?:his|her|their) memories|восстанов[а-яё]+ воспоминани|потер[а-яё]+ памят/],
+        ['путешествие ради героя или общей цели', 0.75, /^(quest|adventure journey|road trip|journey|hero s journey)$/, /embarks? on a journey to|sets? out on a journey to|отправля[а-яё]+ в путешествие чтобы/],
+        ['сверхъестественные сражения и романтическая комедия', 1.65, /^(harem|female harem|male harem)$/, /(?!) /],
+        ['путешествие после утраты и память о близких', 1.28, /^(death of a loved one|mortality|grief|bereavement)$/, /(?!) /]
+    ];
+    var driveTagCache = Object.create(null);
+
+    function taggedDrives(tag) {
+        if (!driveTagCache[tag]) {
+            driveTagCache[tag] = PLOT_DRIVES.reduce(function (keys, rule, index) {
+                if (rule[2].test(tag)) keys.push(index);
+                return keys;
+            }, []);
+        }
+        return driveTagCache[tag];
+    }
+
+    function storyDrives(card, synopsis) {
+        var result = maps();
+        card.tags.forEach(function (tag) {
+            taggedDrives(tag).forEach(function (key) { result[key] = 0.85; });
+        });
+        var t = card.tags;
+        function tagged(pattern) { return t.some(function (tag) { return pattern.test(tag); }); }
+        // Some labels describe a subplot without their qualifying context.
+        if (result[0] && !tagged(/marriage|engage|betrothal/)) delete result[0];
+        if (result[0] && tagged(/^romance$|romantic drama/) && tagged(/marriage|engage|betrothal/)) result[0] = 1;
+        if (result[3] && !(tagged(/espionage|spy|secret agent|undercover/) &&
+            tagged(/^family$|^family life$|^fake family$|^pretend family$|^adoption$/))) delete result[3];
+        if (result[7] && (tagged(/^time loop$|^time machine$/) ||
+            tagged(/^time travel$/) && tagged(/^time manipulation$|^sci fi$|^butterfly effect$/))) result[7] = 1;
+        if (result[10] && !tagged(/^sports?$|team sports?|volleyball|basketball|baseball|football|sport competition/)) delete result[10];
+        if (result[11] && !tagged(/politic|intrigue|^court$|^rebellion$|^succession|^espionage$/)) delete result[11];
+        if (result[13] && !tagged(/^survival game$|^battle royale$|^deadly game$|^survival$/)) delete result[13];
+        if (result[14] && !tagged(/^isekai$|transmigration|transported into another world|another world reincarnation/)) delete result[14];
+        if (result[18] && !(tagged(/^demon$|^magic$|^supernatural$|urban fantasy|angels/) &&
+                tagged(/^action$|combat|fighting|battle/) && tagged(/^comedy$|ecchi|romantic/))) delete result[18];
+        if (result[19] && !(tagged(/^journey$|travel|^quest$/) &&
+                tagged(/contemplation|nostalgia|long time span|time and distance|^grief$/))) delete result[19];
+        if (synopsis) PLOT_DRIVES.forEach(function (rule, key) {
+            if (rule[3].test(synopsis)) result[key] = 1;
+        });
+        return result;
+    }
+
+    function driveMatch(left, right) {
+        var total = 0, matched = 0, details = [];
+        var main = Object.keys(left).some(function (key) { return left[key] === 1; });
+        Object.keys(left).forEach(function (key) {
+            var rule = PLOT_DRIVES[key], w = rule[1] * left[key] * (main && left[key] < 1 ? 0.45 : 1);
+            total += w;
+            if (!right[key]) return;
+            var evidence = w * right[key];
+            matched += evidence;
+            details.push({label: rule[0], evidence: evidence});
+        });
+        details.sort(function (a,b) { return b.evidence - a.evidence; });
+        return {total: total, coverage: total ? matched / total : 0, details: details};
+    }
+
     var SETTING = [
         ['magic', /\b(?:magical?|sorcery|sorcerers?|spellcasting|wizards?|witchcraft)\b/],
         ['alchemy', /\b(?:alchemy|alchemists?|transmutation)\b/],
@@ -489,7 +568,7 @@
         return matching.length === 1 ? matching[0] : null;
     }
 
-    function features(card, synopsis) {
+    function features(card, synopsis, includeDrives) {
         var genres = maps(), world = maps(), plot = maps(), themes = maps(), mood = maps(), characters = maps();
         card.tags.forEach(function (key) {
             if (GENRE.test(key)) genres[key] = 1;
@@ -516,7 +595,7 @@
             return {anchors: anchors, context: context, eligible: anchors >= group.minimum && context >= 2};
         });
         return {genres: genres, world: world, plot: plot, themes: themes,
-            mood: mood, characters: characters, motifs: motifs, premises: premises};
+            mood: mood, characters: characters, motifs: motifs, premises: premises, drives: includeDrives ? storyDrives(card, description) : null};
     }
 
     function overlap(left, right, rarity) {
@@ -587,11 +666,28 @@
             if (agreement > match) { match = agreement; premise = expected; }
         });
         if (match && (focus === 'all' || focus === 'plot')) {
-            score += (focus === 'plot' ? 0.22 : 0.26) * match;
-            if (match >= 0.90 && premise) reasons.unshift('Общая основа — ' + premise.label);
+            // Broad bundles (e.g. folklore + fantasy) shouldn't drive explicit plot seeking.
+            score += (focus === 'plot' ? 0.045 : 0.26) * match;
+            if (focus !== 'plot' && match >= 0.90 && premise) reasons.unshift('Общая основа — ' + premise.label);
+        }
+        var connection = focus === 'plot' && left.drives && right.drives ? driveMatch(left.drives, right.drives) : null;
+        if (connection && connection.total) {
+            score *= 0.78;
+            if (connection.details.length) {
+                score += 0.56 * Math.sqrt(connection.coverage) +
+                    Math.min(0.20, connection.details[0].evidence * 0.13);
+                reasons.unshift('Завязка — ' + connection.details.slice(0, 2).map(function (item) {return item.label;}).join(', '));
+                var primaryDrive = Object.keys(left.drives).filter(function (key) { return left.drives[key] === 1; });
+                if (primaryDrive.length && !primaryDrive.some(function (key) { return right.drives[key]; })) score -= 0.18;
+            } else {
+                // Incomplete metadata isn't an exclusion; a strong story embedding can still contribute.
+                var hasOtherDrive = Object.keys(right.drives).length > 0;
+                score -= (hasOtherDrive ? 0.15 : 0.075) * (1 - 0.55 * Math.min(1, similarity));
+            }
         }
         return {score: score, specific: world.shared.length + plot.shared.length + themes.shared.length
-                + mood.shared.length + cast.shared.length + Number(similarity > 0.15), reasons: reasons};
+                + mood.shared.length + cast.shared.length + Number(similarity > 0.15)
+                + (connection ? connection.details.length : 0), reasons: reasons};
     }
 
     function tasteNetwork(db, positives, negatives) {
@@ -680,19 +776,20 @@
         function rarity(key) {
             return Math.min(1.65, 0.45 + Math.log((db.cards.length + 1) / ((db.frequency[key] || 0) + 1)) * 0.2);
         }
+        var useDrives = focus === 'plot' || seeds.some(function (seed) { return seed.focus === 'plot'; });
         function prepare(seed) {
             var semantic = db.story[seed.card.id];
             var neighbors = maps();
             if (semantic) semantic[1].forEach(function (row) {
                 neighbors[row[0]] = Math.max(0, (row[1] - 7300) / 1900) * (semantic[0] ? 1 : 0.7);
             });
-            return {card: seed.card, features: features(seed.card, descriptions[seed.card.id]),
+            return {card: seed.card, features: features(seed.card, descriptions[seed.card.id], useDrives),
                 weight: seed.weight, focus: seed.focus, neighbors: neighbors, described: semantic && semantic[0]};
         }
         var prepared = seeds.map(prepare);
         var unwanted = (negative || []).map(prepare);
         var ranked = candidates.map(function (card) {
-            var candidate = {card: card, features: prepared.length || unwanted.length ? features(card, descriptions[card.id]) : null};
+            var candidate = {card: card, features: prepared.length || unwanted.length ? features(card, descriptions[card.id], useDrives) : null};
             var described = db.story[card.id] && db.story[card.id][0];
             var hits = prepared.map(function (seed) {
                 var hit = compareTaste(seed, candidate, rarity, focus === 'all' && seed.focus || focus,
@@ -775,10 +872,37 @@
         if (browse) (genre ? db.tags[genre] || [] : db.cards).forEach(function (card) {
             if (eligible(card) && scores[card.id] === undefined) scores[card.id] = 0;
         });
+        var driveCandidates = [];
+        if (focus === 'plot' && seeds.length) {
+            var targets = maps(), matches = maps();
+            seeds.forEach(function (seed) {
+                Object.keys(storyDrives(seed.card, '')).forEach(function (key) {
+                    targets[key] = Math.max(seed.weight, targets[key] || 0);
+                });
+            });
+            if (Object.keys(targets).length) Object.keys(db.tags).forEach(function (tag) {
+                var relevant = taggedDrives(tag).filter(function (key) { return targets[key]; });
+                if (!relevant.length) return;
+                db.tags[tag].forEach(function (card) {
+                    if (!eligible(card)) return;
+                    var record = matches[card.id] || (matches[card.id] = maps());
+                    relevant.forEach(function (key) { record[key] = targets[key] * PLOT_DRIVES[key][1]; });
+                });
+            });
+            var value = function (id) {
+                var drives = storyDrives(db.ids[id], '');
+                var match = Object.keys(matches[id]).reduce(function (sum,key) { return drives[key] ? sum + matches[id][key] : sum; }, 0);
+                return match ? match + Math.min(0.35, (scores[id] || 0) * 0.006) : 0;
+            };
+            driveCandidates = Object.keys(matches).map(function (id) { return {id:id,quality:value(id)}; })
+                .filter(function (item) {return item.quality > 0;})
+                .sort(function (a,b) { return b.quality-a.quality || a.id.localeCompare(b.id); })
+                .slice(0, 90).map(function (item) {return item.id;});
+        }
         var shortlist = Object.keys(scores).sort(function (a, b) {
             return scores[b] - scores[a] || (browse ? db.ids[b].rating - db.ids[a].rating : 0);
         });
-        var candidates = uniqueCards(shortlist.slice(0, 260).concat(Object.keys(neighbors))
+        var candidates = uniqueCards(shortlist.slice(0, 260).concat(Object.keys(neighbors), driveCandidates)
             .map(function (id) { return canonical(db.ids[id]); }));
         var seedIds = maps(), autonomous = null, supplemental = [];
         seeds.forEach(function (seed) { seedIds[seed.card.id] = true; });
@@ -2675,7 +2799,7 @@
         };
     }
 
-    if (Lampa.Manifest) Lampa.Manifest.plugins = {type: 'other', version: '3.5.0', name: NAME, author: 'Nano',
+    if (Lampa.Manifest) Lampa.Manifest.plugins = {type: 'other', version: '3.6.0', name: NAME, author: 'Nano',
         description: 'Независимый подбор аниме с дополнительными сигналами подключённого YummyAnime.'};
     if (window.appready) register();
     else Lampa.Listener.follow('app', function (event) { if (event.type === 'ready') register(); });
