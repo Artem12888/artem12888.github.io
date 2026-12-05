@@ -1,4 +1,4 @@
-/* Аниме по вкусу 3.6.0 — персональные рекомендации для Lampa.
+/* Аниме по вкусу 3.7.0 — персональные рекомендации для Lampa.
  * Каталог: https://github.com/cedya77/anime-offline-database
  * Данные каталога распространяются по ODbL 1.0 и DbCL 1.0.
  */
@@ -130,6 +130,53 @@
         all: 'Похожие на этот тайтл', world: 'Похожий мир', plot: 'Похожий сюжет',
         mood: 'Такая же атмосфера', characters: 'Похожие персонажи'
     };
+    var TASTE_MODIFIERS = [
+        ['romance', 'Больше романтики'], ['lighter', 'Меньше мрака']
+    ];
+    function tasteModifierLabel(kind) {
+        var option = TASTE_MODIFIERS.filter(function (row) { return row[0] === kind; })[0];
+        return option ? option[1] : '';
+    }
+
+    function modifierMatch(kind, card, anchor) {
+        if (!kind || !anchor) return null;
+        function strength(tags, broad, strong) {
+            var detail = tags.filter(function (tag) { return strong.test(tag); });
+            return {score: (tags.some(function (tag) { return broad.test(tag); }) ? 1 : 0) +
+                Math.min(3, detail.length) * 2, detail: detail};
+        }
+        var tags = card.tags, original = anchor.tags;
+        if (kind === 'lighter') {
+            var dark = /^(dark fantasy|horror|grimdark|tragedy|gore|thriller|black comedy|angst|suicide|child abuse|body horror|graphic violence|torture|death game)$/;
+            var light = /^(comedy|action comedy|romantic comedy|slapstick|parody|heartwarming|wholesome|iyashikei|lighthearted)$/;
+            var marks = tags.filter(function (tag) { return dark.test(tag); });
+            var soft = tags.filter(function (tag) { return light.test(tag); });
+            if (!soft.length || marks.length) return null;
+            return {bonus: 0.075 + Math.min(0.055, soft.length * 0.012),
+                reason: 'Признаки более лёгкого тона: ' + soft.slice(0, 2).map(modifierTag).join(', ')};
+        }
+        if (kind !== 'romance') return null;
+        var romance = /^romance$/;
+        var relationships = /^(romantic comedy|unrequited love|love triangle|first love|romantic subplot|slow burn romance|romcom|marriage of convenience|couple life|school romance|historical romance)$/;
+        var hit = strength(tags, romance, relationships);
+        var old = strength(original, romance, relationships);
+        if (!hit.score || hit.score <= old.score) return null;
+        var local = hit.detail.slice(0, 2).map(modifierTag);
+        return {bonus: 0.045 + Math.min(0.115, (hit.score - old.score) * 0.023),
+            reason: 'Романтика заметнее по тегам: ' + (local.length ? local.join(', ') : 'романтика')};
+    }
+    function modifierTag(tag) {
+        var labels = {
+            'comedy': 'комедия', 'action comedy': 'комедийный экшен', 'romantic comedy': 'ромком', 'slapstick': 'физический юмор',
+            'parody': 'пародия', 'heartwarming': 'душевная история', 'wholesome': 'добрая история', 'iyashikei': 'уютная атмосфера',
+            'lighthearted': 'лёгкая атмосфера', 'unrequited love': 'безответная любовь', 'love triangle': 'любовный треугольник',
+            'first love': 'первая любовь', 'romantic subplot': 'любовная линия', 'slow burn romance': 'неспешная романтика',
+            'romcom': 'ромком', 'marriage of convenience': 'брак по расчёту', 'couple life': 'жизнь пары',
+            'school romance': 'школьная романтика', 'historical romance': 'историческая романтика'
+        };
+        return property(labels, tag) || tagLabel(tag);
+    }
+
     var DIMENSIONS = {
         all: [0.19, 0.23, 0.22, 0.16, 0.11, 0.09],
         world: [0.08, 0.61, 0.14, 0.10, 0.04, 0.03],
@@ -772,7 +819,7 @@
         return predict;
     }
 
-    function rankTaste(db, seeds, candidates, descriptions, focus, negative, assistance, autonomous, personalization, browse) {
+    function rankTaste(db, seeds, candidates, descriptions, focus, negative, assistance, autonomous, personalization, browse, variants) {
         function rarity(key) {
             return Math.min(1.65, 0.45 + Math.log((db.cards.length + 1) / ((db.frequency[key] || 0) + 1)) * 0.2);
         }
@@ -812,8 +859,11 @@
             if (personalization && personalization.review) {
                 learned += reviewAdjustment(card, personalization.review) * (personalization.anchored ? 0.5 : 1);
             }
-            return {card: card, score: primary.score + 0.12 * agreement + 0.002 * card.rating - penalty + learned, bonus: bonus,
-                reasons: primary.seed ? ['Похоже на «' + primary.seed + '»'].concat(primary.reasons.slice(0, 3)) : []};
+            var adjusted = variants && variants[card.id];
+            var reasons = primary.seed ? ['Похоже на «' + primary.seed + '»'].concat(primary.reasons.slice(0, 3)) : [];
+            if (adjusted) reasons.splice(1, 0, adjusted.reason);
+            return {card: card, score: primary.score + 0.12 * agreement + 0.002 * card.rating - penalty + learned +
+                (adjusted ? adjusted.bonus : 0), bonus: bonus, reasons: reasons};
         }).filter(Boolean).sort(function (a, b) { return b.score - a.score || a.card.id.localeCompare(b.card.id); });
         if (autonomous) {
             var baselineFamilies = maps();
@@ -842,12 +892,17 @@
         });
     }
 
-    function recommendationQueue(db, seeds, excluded, disputed, focus, negative, suggestions, personalization, genre) {
+    function recommendationQueue(db, seeds, excluded, disputed, focus, negative, suggestions, personalization, genre, modifier) {
         var scores = maps(), neighbors = maps(), assistance = maps();
         var browse = Boolean(genre) || !seeds.length;
+        var anchor = modifier && seeds.length && seeds[0].card;
+        var variants = anchor && tasteModifierLabel(modifier) ? maps() : null;
         function eligible(card) {
-            return card && !card.upcoming && visible(card, disputed) && !excluded[card.id] &&
-                (!genre || card.tags.indexOf(genre) >= 0);
+            if (!(card && !card.upcoming && visible(card, disputed) && !excluded[card.id] &&
+                (!genre || card.tags.indexOf(genre) >= 0))) return false;
+            if (!variants) return true;
+            if (!property(variants, card.id)) variants[card.id] = modifierMatch(modifier, card, anchor);
+            return Boolean(variants[card.id]);
         }
         function canonical(card) {
             var first = card && db.entries[card.family];
@@ -935,7 +990,7 @@
                 return true;
             });
             return rankTaste(db, seeds, unseen, {}, focus || 'all', negative,
-                firstBatch ? assistance : null, firstBatch ? autonomous : null, personalization, browse).filter(function (entry) {
+                firstBatch ? assistance : null, firstBatch ? autonomous : null, personalization, browse, variants).filter(function (entry) {
                 shown[entry.card.family] = true;
                 return true;
             });
@@ -943,8 +998,8 @@
         return {next: batch, hasMore: function () { return candidates !== null || cursor < shortlist.length; }};
     }
 
-    function recommend(db, seeds, excluded, disputed, focus, negative, suggestions, personalization) {
-        return recommendationQueue(db, seeds, excluded, disputed, focus, negative, suggestions, personalization).next();
+    function recommend(db, seeds, excluded, disputed, focus, negative, suggestions, personalization, modifier) {
+        return recommendationQueue(db, seeds, excluded, disputed, focus, negative, suggestions, personalization, null, modifier).next();
     }
 
     function interestGroups(seeds) {
@@ -1480,7 +1535,23 @@
     function guidance() {
         var saved = reading(guidanceFile());
         return {feedback: saved.feedback || {}, bindings: saved.bindings || {}, unresolved: saved.unresolved || {},
-            genreLikes: saved.genreLikes || {}};
+            genreLikes: saved.genreLikes || {}, snoozed: activeSnoozes(saved.snoozed, Date.now())};
+    }
+
+    function activeSnoozes(entries, now) {
+        var active = maps();
+        Object.keys(entries || {}).forEach(function (id) {
+            var until = Number(entries[id]);
+            if (isFinite(until) && until > now) active[id] = until;
+        });
+        return active;
+    }
+
+    function setSnoozed(card, enabled) {
+        var rules = guidance();
+        if (enabled) rules.snoozed[card.id] = Date.now() + 7 * 24 * 60 * 60 * 1000;
+        else delete rules.snoozed[card.id];
+        Lampa.Storage.set(guidanceFile(), rules);
     }
 
     function setGenreLike(tag, enabled) {
@@ -1690,7 +1761,7 @@
             if (db.ids[id]) feedback[db.ids[id].id] = rules.feedback[id];
         });
         return {likes: likes, hidden: hidden, supplemental: supplemental, feedback: feedback,
-            reviews: reviews(), genreLikes: rules.genreLikes, yummyFavorites: yummyFavorites, disputed: saved.disputed};
+            snoozed: rules.snoozed, reviews: reviews(), genreLikes: rules.genreLikes, yummyFavorites: yummyFavorites, disputed: saved.disputed};
     }
 
     function compactPreference(card, stamp) {
@@ -1803,7 +1874,7 @@
             .map(function (id) { return {card: db.ids[id], weight: 1}; }).filter(function (seed) { return seed.card; });
         var trackedFamilies = maps();
         seeds.forEach(function (seed) { trackedFamilies[seed.card.family] = true; });
-        Object.keys(prefs.hidden).concat(Object.keys(prefs.likes)).forEach(function (id) { excluded[id] = true; });
+        Object.keys(prefs.hidden).concat(Object.keys(prefs.likes), Object.keys(prefs.snoozed || {})).forEach(function (id) { excluded[id] = true; });
         Object.keys(watch).forEach(function (id) {
             if (watch[id].marked || watch[id].substantial || watch[id].percent >= 75) excluded[id] = true;
         });
@@ -2057,8 +2128,19 @@
         }
     }
 
-    function openTaste(mode, card, focus) {
-        Lampa.Activity.push({url: 'anime-taste', title: 'Аниме', component: COMPONENT, tasteMode: mode, tasteCard: card, tasteFocus: focus});
+    function openTaste(mode, card, focus, modifier) {
+        Lampa.Activity.push({url: 'anime-taste', title: 'Аниме', component: COMPONENT, tasteMode: mode, tasteCard: card,
+            tasteFocus: focus, tasteModifier: modifier});
+    }
+
+    function chooseModifier(card, focus, active) {
+        var choices = TASTE_MODIFIERS.map(function (row) {
+            return {title: row[1], kind: row[0], selected: row[0] === active};
+        });
+        if (active) choices.push({title: 'Убрать уточнение', kind: ''});
+        Lampa.Select.show({title: 'Ещё как «' + displayTitle(card) + '», но…', items: choices,
+            onSelect: function (item) { openTaste('similar', card, focus, item.kind); },
+            onBack: function () { Lampa.Controller.toggle('content'); }});
     }
 
     function useNativeAnimeRoute() {
@@ -2207,6 +2289,7 @@
         var mode = object.tasteMode || 'recommendations';
         var source = object.tasteCard;
         var flavor = property(FOCUS, object.tasteFocus) ? object.tasteFocus : 'all';
+        var modifier = tasteModifierLabel(object.tasteModifier) ? object.tasteModifier : '';
         if ((mode === 'similar' || mode === 'mark' || mode === 'review' || mode === 'card' || mode === 'bind') && !source) mode = 'recommendations';
         var query = '';
         var interest = null;
@@ -2255,6 +2338,10 @@
             button('История аниме', function () { show('history'); }).toggleClass('is-current', mode === 'history').appendTo(toolbar);
             if (Object.keys(data().hidden).length) button('Скрытые', function () { show('hidden'); }).toggleClass('is-current', mode === 'hidden').appendTo(toolbar);
             button('Настройки подбора', function () { show('options'); }).toggleClass('is-current', mode === 'options' || mode === 'genres').appendTo(toolbar);
+            if (mode === 'similar' && source) button(modifier ? 'Уточнение: ' + tasteModifierLabel(modifier) :
+                'Ещё как это, но…', function () {
+                chooseModifier(source, flavor, modifier);
+            }).appendTo(toolbar);
         }
 
         function input() {
@@ -2334,6 +2421,7 @@
             Object.keys(FOCUS).forEach(function (kind) {
                 items.push({title: FOCUS[kind], action: function () { openTaste('similar', card, kind); }});
             });
+            items.push({title: 'Ещё как это, но…', action: function () { chooseModifier(card, 'all', ''); }});
             var feedback = prefs.feedback[card.id];
             items.push({title: 'Больше такого', action: function () {
                 function vote(kind) {
@@ -2346,9 +2434,20 @@
                     {title: 'Атмосфера', kind: 'mood'}, {title: 'Персонажи', kind: 'characters'}
                 ], onSelect: function (item) { vote(item.kind); }, onBack: function () { Lampa.Controller.toggle('content'); }});
             }});
-            items.push({title: 'Не моё', action: function () { setFeedback(card, 'negative'); refresh(); }});
+            var snoozed = Boolean(prefs.snoozed[card.id] > Date.now());
+            items.push({title: snoozed ? 'Отменить «Не сейчас»' : 'Не сейчас · на 7 дней', action: function () {
+                setSnoozed(card, !snoozed);
+                Lampa.Noty.show(snoozed ? 'Отложенная отметка снята' : 'Скрыто на 7 дней, на подбор по вкусу не влияет');
+                refresh();
+            }});
+            var notMine = Boolean(feedback && feedback.action === 'negative');
+            items.push({title: notMine ? 'Отменить «Не моё»' : 'Не моё', action: function () {
+                setFeedback(card, notMine ? null : 'negative');
+                Lampa.Noty.show(notMine ? 'Отметка «Не моё» снята' : 'Скрыто, учту в подборе');
+                refresh();
+            }});
             items.push({title: 'Уже видел', action: function () { setFeedback(card, 'seen'); refresh(); }});
-            if (feedback) items.push({title: 'Снять оценку', action: function () { setFeedback(card, null); refresh(); }});
+            if (feedback && !notMine) items.push({title: 'Снять оценку', action: function () { setFeedback(card, null); refresh(); }});
             if (prefs.reviews[card.id]) items.push({title: 'Мой отзыв', action: function () { openTaste('card', card); }});
             if (mode !== 'card') items.push({title: 'Описание и темы', action: function () { openTaste('card', card); }});
             if (yummy && window.LampaYaniDetail) items.push({
@@ -2598,6 +2697,7 @@
                         refresh();
                     }).appendTo(results);
                     button('Мои оценки', function () { show('feedback'); }).appendTo(results);
+                    button('Отложенные', function () { show('snoozed'); }).appendTo(results);
                     button('Мои отзывы', function () { show('reviews'); }).appendTo(results);
                     button('Любимые жанры', function () { show('genres'); }).appendTo(results);
                     focus();
@@ -2622,15 +2722,17 @@
                     focus();
                     return;
                 }
-                if (mode === 'favorites' || mode === 'hidden' || mode === 'history' || mode === 'feedback' || mode === 'reviews') {
+                if (mode === 'favorites' || mode === 'hidden' || mode === 'history' || mode === 'feedback' || mode === 'reviews' || mode === 'snoozed') {
                     var listing = mode === 'favorites' ? prefs.likes : mode === 'hidden' ? prefs.hidden : mode === 'feedback' ? prefs.feedback :
-                        mode === 'reviews' ? prefs.reviews : watch;
+                        mode === 'reviews' ? prefs.reviews : mode === 'snoozed' ? prefs.snoozed : watch;
                     var ids = Object.keys(listing).filter(function (id) { return db.ids[id] && visible(db.ids[id], prefs.disputed); });
                     if (mode === 'favorites') ids.sort(function (a, b) { return listing[b] - listing[a]; });
                     if (mode === 'history') ids.sort(function (a, b) { return listing[b].last - listing[a].last; });
+                    if (mode === 'snoozed') ids.sort(function (a, b) { return listing[a] - listing[b]; });
                     if (mode === 'reviews') ids.sort(function (a, b) { return listing[b].when - listing[a].when; });
                     var empty = {favorites: 'Выберите аниме в поиске и нажмите «В любимое».', feedback: 'Оценок пока нет.',
                         reviews: 'Вы ещё не оставили отзывов.', hidden: 'Скрытых аниме пока нет.',
+                        snoozed: 'Нет аниме, отмеченных «Не сейчас».',
                         history: 'История пока пуста. Здесь появится аниме с сохранённым прогрессом.'};
                     message.text(ids.length ? 'Тайтлов в списке — ' + ids.length : empty[mode]);
                     if (mode === 'history') {
@@ -2648,7 +2750,8 @@
                             var labels = {positive: 'Больше такого', negative: 'Не моё', seen: 'Уже видел'};
                             row(db.ids[id], mode === 'history' ? historyLabel(watch[id]) :
                                 mode === 'feedback' ? labels[prefs.feedback[id].action] :
-                                mode === 'reviews' ? prefs.reviews[id].text : '');
+                                mode === 'reviews' ? prefs.reviews[id].text :
+                                mode === 'snoozed' ? 'Пауза до ' + new Date(listing[id]).toLocaleDateString('ru-RU') : '');
                         });
                         if (start + 50 < ids.length) {
                             var more = button('Показать ещё', function () {
@@ -2747,7 +2850,7 @@
                     var model = {predict: predict, review: Object.keys(profile.topics).length ? profile.topics : null,
                         anchored: Boolean(anchor)};
                     var queue = recommendationQueue(db, seeds, profile.excluded, prefs.disputed, flavor,
-                        profile.negative.slice(0, 6), loaded[1], model);
+                        profile.negative.slice(0, 6), loaded[1], model, null, mode === 'similar' ? modifier : '');
                     message.empty();
                     var title = anchor ? 'Как «' + displayTitle(anchor) + '»' : 'Аниме по вашему вкусу';
                     var subtitle = anchor ? (flavor === 'all' ? anchor.tags.filter(function (tag) { return GENRE.test(tag); })
@@ -2799,7 +2902,7 @@
         };
     }
 
-    if (Lampa.Manifest) Lampa.Manifest.plugins = {type: 'other', version: '3.6.0', name: NAME, author: 'Nano',
+    if (Lampa.Manifest) Lampa.Manifest.plugins = {type: 'other', version: '3.7.0', name: NAME, author: 'Nano',
         description: 'Независимый подбор аниме с дополнительными сигналами подключённого YummyAnime.'};
     if (window.appready) register();
     else Lampa.Listener.follow('app', function (event) { if (event.type === 'ready') register(); });
