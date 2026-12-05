@@ -1,4 +1,4 @@
-/* Аниме по вкусу 3.7.0 — персональные рекомендации для Lampa.
+/* Аниме по вкусу 3.8.0 — персональные рекомендации для Lampa.
  * Каталог: https://github.com/cedya77/anime-offline-database
  * Данные каталога распространяются по ODbL 1.0 и DbCL 1.0.
  */
@@ -819,7 +819,7 @@
         return predict;
     }
 
-    function rankTaste(db, seeds, candidates, descriptions, focus, negative, assistance, autonomous, personalization, browse, variants) {
+    function rankTaste(db, seeds, candidates, descriptions, focus, negative, assistance, autonomous, personalization, browse, variants, modern, collectMatches) {
         function rarity(key) {
             return Math.min(1.65, 0.45 + Math.log((db.cards.length + 1) / ((db.frequency[key] || 0) + 1)) * 0.2);
         }
@@ -842,6 +842,10 @@
                 var hit = compareTaste(seed, candidate, rarity, focus === 'all' && seed.focus || focus,
                     seed.neighbors[card.id] || 0, described && seed.described);
                 hit.seed = seed.card.title;
+                if (collectMatches) {
+                    hit.seedId = seed.card.id;
+                    hit.rawScore = hit.score;
+                }
                 hit.score *= seed.weight;
                 return hit;
             }).filter(function (hit) { return hit.specific; }).sort(function (a, b) { return b.score - a.score; });
@@ -850,8 +854,13 @@
             var agreement = hits.slice(1, 4).reduce(function (sum, hit) { return sum + hit.score; }, 0);
             var penalty = unwanted.reduce(function (highest, seed) {
                 if (card.family === seed.card.family) return Math.max(highest, 0.34);
-                var similarity = compareTaste(seed, candidate, rarity, 'all', seed.neighbors[card.id] || 0).score;
-                return Math.max(highest, Math.max(0, similarity - 0.17) * 0.42);
+                var overlap = compareTaste(seed, candidate, rarity, 'all', seed.neighbors[card.id] || 0);
+                if (!modern) return Math.max(highest, Math.max(0, overlap.score - 0.17) * 0.42);
+                // Sharing a broad genre is not evidence that the viewer dislikes the candidate.
+                var avoided = overlap.specific >= 2 ? Math.min(0.30, Math.max(0, overlap.score - 0.34) * 0.54) : 0;
+                // Keep a strong match to a liked title competitive when taste signals conflict.
+                if (primary.specific >= 2 && primary.score >= overlap.score * 0.92) avoided *= 0.55;
+                return Math.max(highest, avoided);
             }, 0);
             var signal = assistance && assistance[card.id] || 0;
             var bonus = signal && primary.score >= 0.28 ? Math.min(0.075, 0.06 * signal + Math.min(0.012, primary.score * 0.012)) : 0;
@@ -862,8 +871,13 @@
             var adjusted = variants && variants[card.id];
             var reasons = primary.seed ? ['Похоже на «' + primary.seed + '»'].concat(primary.reasons.slice(0, 3)) : [];
             if (adjusted) reasons.splice(1, 0, adjusted.reason);
-            return {card: card, score: primary.score + 0.12 * agreement + 0.002 * card.rating - penalty + learned +
+            var entry = {card: card, score: primary.score + 0.12 * agreement + 0.002 * card.rating - penalty + learned +
                 (adjusted ? adjusted.bonus : 0), bonus: bonus, reasons: reasons};
+            if (collectMatches) {
+                entry.penalty = penalty;
+                entry.matches = hits;
+            }
+            return entry;
         }).filter(Boolean).sort(function (a, b) { return b.score - a.score || a.card.id.localeCompare(b.card.id); });
         if (autonomous) {
             var baselineFamilies = maps();
@@ -892,9 +906,59 @@
         });
     }
 
+    // Only the first shelf of the global feed is mixed. Similar-title and genre shelves keep the original ordering.
+    function balanceFirstShelf(ranked, seeds) {
+        if (ranked.length < 3 || seeds.length < 2) return ranked;
+        var strongest = Math.max.apply(null, seeds.map(function (seed) { return seed.weight; }));
+        var interests = [], primary = ranked[0], preference = seeds.slice(0, 6);
+        preference.forEach(function (seed) {
+            if (seed.weight < 0.65 * strongest || interests.length >= 4) return;
+            var pool = ranked.map(function (entry) {
+                var hit = entry.matches.filter(function (match) { return match.seedId === seed.card.id; })[0];
+                // Keep the existing penalty/feedback signal, but don't score by the winner of another interest.
+                return hit && {entry: entry, hit: hit,
+                    quality: hit.score + (entry.score - entry.matches[0].score)};
+            }).filter(function (item) { return item && item.hit.rawScore >= 0.42 && item.quality > 0 && item.entry.penalty < 0.25; })
+                .sort(function (a, b) { return b.quality - a.quality || a.entry.card.id.localeCompare(b.entry.card.id); });
+            if (pool.length < 2) return;
+            pool = pool.filter(function (item, index, list) { return item.quality >= list[0].quality * 0.73; });
+            if (pool.length < 2) return;
+            var families = pool.slice(0, 12).map(function (item) { return item.entry.card.family; });
+            var redundant = interests.some(function (interest) {
+                return families.filter(function (family) { return interest.families.indexOf(family) >= 0; }).length
+                    / Math.min(families.length, interest.families.length) >= 0.42;
+            });
+            if (!redundant) interests.push({weight: seed.weight, pool: pool, families: families, count: 0, cursor: 0,
+                id: seed.card.id});
+        });
+        if (interests.length < 2) return ranked;
+        var used = maps(), first = [primary];
+        used[primary.card.family] = true;
+        interests.forEach(function (g) { if (primary.matches[0].seedId === g.id) g.count = 1; });
+        while (first.length < 10) {
+            var next = interests.filter(function (interest) {
+                while (interest.cursor < interest.pool.length && used[interest.pool[interest.cursor].entry.card.family]) {
+                    interest.cursor++;
+                }
+                return interest.cursor < interest.pool.length;
+            }).sort(function (a, b) {
+                return a.count / a.weight - b.count / b.weight ||
+                    b.pool[b.cursor].quality - a.pool[a.cursor].quality;
+            })[0];
+            if (!next) break;
+            var pick = next.pool[next.cursor++];
+            next.count++;
+            used[pick.entry.card.family] = true;
+            first.push(Object.assign({}, pick.entry, {reasons: ['Похоже на «' + pick.hit.seed + '»']
+                .concat(pick.hit.reasons.slice(0, 3))}));
+        }
+        return first.concat(ranked.filter(function (item) { return !used[item.card.family]; }));
+    }
+
     function recommendationQueue(db, seeds, excluded, disputed, focus, negative, suggestions, personalization, genre, modifier) {
         var scores = maps(), neighbors = maps(), assistance = maps();
         var browse = Boolean(genre) || !seeds.length;
+        var modern = focus === 'all' && !genre && !modifier && (!personalization || !personalization.anchored);
         var anchor = modifier && seeds.length && seeds[0].card;
         var variants = anchor && tasteModifierLabel(modifier) ? maps() : null;
         function eligible(card) {
@@ -989,8 +1053,13 @@
                 visited[card.id] = true;
                 return true;
             });
-            return rankTaste(db, seeds, unseen, {}, focus || 'all', negative,
-                firstBatch ? assistance : null, firstBatch ? autonomous : null, personalization, browse, variants).filter(function (entry) {
+            var mix = modern && firstBatch && seeds.length > 1;
+            var ranked = rankTaste(db, seeds, unseen, {}, focus || 'all', negative,
+                firstBatch ? assistance : null, firstBatch ? autonomous : null, personalization, browse, variants, modern, mix);
+            if (mix) ranked = balanceFirstShelf(ranked, seeds).map(function (entry) {
+                return {card: entry.card, score: entry.score, bonus: entry.bonus, reasons: entry.reasons};
+            });
+            return ranked.filter(function (entry) {
                 shown[entry.card.family] = true;
                 return true;
             });
@@ -2902,7 +2971,7 @@
         };
     }
 
-    if (Lampa.Manifest) Lampa.Manifest.plugins = {type: 'other', version: '3.7.0', name: NAME, author: 'Nano',
+    if (Lampa.Manifest) Lampa.Manifest.plugins = {type: 'other', version: '3.8.0', name: NAME, author: 'Nano',
         description: 'Независимый подбор аниме с дополнительными сигналами подключённого YummyAnime.'};
     if (window.appready) register();
     else Lampa.Listener.follow('app', function (event) { if (event.type === 'ready') register(); });
