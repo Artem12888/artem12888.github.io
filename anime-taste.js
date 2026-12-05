@@ -1,4 +1,4 @@
-/* Аниме по вкусу 3.8.0 — персональные рекомендации для Lampa.
+/* Аниме по вкусу 3.8.1 — персональные рекомендации для Lampa.
  * Каталог: https://github.com/cedya77/anime-offline-database
  * Данные каталога распространяются по ODbL 1.0 и DbCL 1.0.
  */
@@ -1904,6 +1904,21 @@
         return plotCache[card.id];
     }
 
+    function excludeDirectContinuations(db, id, excluded) {
+        var card = db.ids[id];
+        if (!card || (card.type !== 'TV' && card.type !== 'ONA')) return;
+        var family = card.family, seen = maps();
+        seen[card.id] = true;
+        // Only use a known next-season link. Shared universe and spin-off tags alone do not count.
+        for (var depth = 0; depth < 16 && card.next; depth++) {
+            var following = db.ids[card.next];
+            if (!following || seen[following.id] || following.family !== family || (following.type !== 'TV' && following.type !== 'ONA')) break;
+            seen[following.id] = true;
+            excluded[following.id] = true;
+            card = following;
+        }
+    }
+
     function tasteProfile(db, prefs, watch, source) {
         var feedback = prefs.feedback, excluded = maps(), families = maps(), analyses = maps(), topics = maps();
         var genreReviews = maps();
@@ -1947,7 +1962,11 @@
         Object.keys(watch).forEach(function (id) {
             if (watch[id].marked || watch[id].substantial || watch[id].percent >= 75) excluded[id] = true;
         });
-        Object.keys(feedback).forEach(function (id) { excluded[id] = true; });
+        Object.keys(feedback).forEach(function (id) {
+            excluded[id] = true;
+            if (feedback[id].action === 'negative') excludeDirectContinuations(db, id, excluded);
+        });
+        Object.keys(prefs.snoozed || {}).forEach(function (id) { excludeDirectContinuations(db, id, excluded); });
         Object.keys(analyses).forEach(function (id) { excluded[id] = true; });
         db.cards.forEach(function (card) { if (trackedFamilies[card.family]) excluded[card.id] = true; });
         var yummyTaste = signals.some(function (seed) {
@@ -2971,7 +2990,7 @@
         };
     }
 
-    if (Lampa.Manifest) Lampa.Manifest.plugins = {type: 'other', version: '3.8.0', name: NAME, author: 'Nano',
+    if (Lampa.Manifest) Lampa.Manifest.plugins = {type: 'other', version: '3.8.1', name: NAME, author: 'Nano',
         description: 'Независимый подбор аниме с дополнительными сигналами подключённого YummyAnime.'};
     if (window.appready) register();
     else Lampa.Listener.follow('app', function (event) { if (event.type === 'ready') register(); });
